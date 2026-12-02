@@ -11,7 +11,6 @@ use Componenta\Tokenizer\ClassInfo;
 use Cycle\Annotated\Annotation\Entity as EntityAttribute;
 use Cycle\Annotated\Locator\Entity;
 use Cycle\Annotated\Locator\EntityLocatorInterface;
-use ReflectionClass;
 
 #[ListenTo(EntityAttribute::class)]
 final class EntityLocator implements EntityLocatorInterface, FinalizableListenerInterface, FinalizationStateInterface
@@ -28,11 +27,6 @@ final class EntityLocator implements EntityLocatorInterface, FinalizableListener
         }
 
         $reflection = $info->reflector;
-
-        if (!$reflection instanceof ReflectionClass) {
-            return;
-        }
-
         $attributes = $reflection->getAttributes(EntityAttribute::class);
 
         if ($attributes === []) {

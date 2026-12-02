@@ -13,7 +13,7 @@ use Componenta\VarExport\Exception\UnsupportedValueException;
 
 final readonly class SchemaBuilder implements ApplicationBuilderInterface
 {
-    /** @param (Closure(): array)|null $prepare Lazy operation; construction never resolves database services. */
+    /** @param (Closure(): array<array-key, mixed>)|null $prepare Lazy operation that resolves services only when called. */
     public function __construct(
         private ?Closure $prepare = null,
         private string $skipReason = 'Cycle schema preparation is disabled.',

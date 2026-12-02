@@ -8,6 +8,10 @@ use Componenta\Cycle\App\Locator\EmbeddingLocator;
 use Componenta\Cycle\App\Locator\EntityLocator;
 use Componenta\Cycle\ConfigKey;
 use Componenta\Cycle\App\SchemaCompiler;
+use Componenta\Stdlib\Exception\FileWriteCleanupException;
+use Componenta\Stdlib\Exception\FileWriteExceptionInterface;
+use Componenta\Stdlib\FileWriteOptions;
+use Componenta\Stdlib\FileWriter;
 use Componenta\VarExport\VarExport;
 use Cycle\Database\DatabaseProviderInterface;
 use ErrorException;
@@ -18,6 +22,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use TypeError;
 
 #[AsCommand(
     name: 'db:schema',
@@ -58,6 +63,9 @@ final class GenerateSchemaCommand extends Command
         $schema = $this->compiler->compile($this->entityLocator, $this->embeddingLocator);
 
         $outputPath = $input->getOption('output');
+        if (!is_string($outputPath)) {
+            throw new TypeError('Schema output path must be a string.');
+        }
         $this->writeSchema($schema, $outputPath);
 
         $io->success(sprintf('Schema written to %s', $outputPath));
@@ -72,6 +80,7 @@ final class GenerateSchemaCommand extends Command
         return Command::SUCCESS;
     }
 
+    /** @param array<array-key, mixed> $schema */
     private function writeSchema(array $schema, string $path): void
     {
         $expression = VarExport::withDefaults()->export([
@@ -82,6 +91,42 @@ final class GenerateSchemaCommand extends Command
         $content .= " * Generated at: " . date('Y-m-d H:i:s') . "\n";
         $content .= " */\n\nreturn " . $expression . ";\n";
 
+        if (preg_match('~\A[a-z0-9+.-]+://~i', $path) === 1 || str_contains($path, "\0")) {
+            $this->writeWithStreamWrapper($path, $content);
+        } else {
+            try {
+                FileWriter::replaceAtomic($path, $content, new FileWriteOptions(directoryPermissions: 0o755));
+            } catch (FileWriteExceptionInterface $failure) {
+                $message = sprintf('Cannot publish schema "%s". %s', $path, $failure->getMessage());
+                $primary = $failure instanceof FileWriteCleanupException ? $failure->writeFailure : $failure;
+                for ($cause = $primary; $cause !== null; $cause = $cause->getPrevious()) {
+                    if ($cause instanceof ErrorException) {
+                        throw new ErrorException(
+                            $message,
+                            $cause->getCode(),
+                            $cause->getSeverity(),
+                            $cause->getFile(),
+                            $cause->getLine(),
+                            $failure instanceof FileWriteCleanupException ? $failure : $cause,
+                        );
+                    }
+                }
+                throw new RuntimeException($message, previous: $failure);
+            }
+        }
+
+        if (function_exists('opcache_invalidate')) {
+            set_error_handler(static fn (): bool => true);
+            try {
+                opcache_invalidate($path, true);
+            } finally {
+                restore_error_handler();
+            }
+        }
+    }
+
+    private function writeWithStreamWrapper(string $path, string $content): void
+    {
         $directory = dirname($path);
         $temporary = null;
         $stream = null;
@@ -103,20 +148,16 @@ final class GenerateSchemaCommand extends Command
                 throw new RuntimeException('Cannot publish schema "' . $path . '".');
             }
             $temporary = null;
-            if (function_exists('opcache_invalidate')) {
-                try {
-                    opcache_invalidate($path, true);
-                } catch (ErrorException) {
-                    // A restricted OPcache API does not make a completed publication fail.
-                }
-            }
         } finally {
             try {
-                if (is_resource($stream)) {
-                    fclose($stream);
-                }
-                if ($temporary !== null && is_file($temporary)) {
-                    unlink($temporary);
+                try {
+                    if (is_resource($stream)) {
+                        fclose($stream);
+                    }
+                } finally {
+                    if ($temporary !== null && is_file($temporary)) {
+                        unlink($temporary);
+                    }
                 }
             } finally {
                 restore_error_handler();

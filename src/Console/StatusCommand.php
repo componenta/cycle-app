@@ -58,7 +58,7 @@ final class StatusCommand extends Command
             $rows[] = [
                 $state->getName(),
                 $statusLabel,
-                $state->getTimeCreated()?->format('Y-m-d H:i:s') ?? '-',
+                $state->getTimeCreated()->format('Y-m-d H:i:s'),
             ];
         }
 

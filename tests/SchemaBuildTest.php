@@ -208,6 +208,18 @@ it('falls back as a complete unit for missing incompatible or malformed artifact
     'partial valid and invalid roles' => [['schema' => ['valid' => [], 'invalid' => false]], 1],
 ]);
 
+it('rejects an incompatible payload for a required prepared schema', function (): void {
+    $store = new BuildStore($this->buildDirectory, requiredArtifacts: [ConfigKey::SCHEMA_ARTIFACT]);
+    $build = $store->begin();
+    $build->write(ConfigKey::SCHEMA_ARTIFACT, ['schema' => ['prepared-schema' => false]]);
+    $value = cycleBuildContainerValue(new CycleBuildContainer([
+        AppConfigKey::PREPARED_BUILD => $store->publish($build),
+    ]), [ConfigKey::PREPARE_SCHEMA => true]);
+
+    expect(fn () => (new SchemaFactory())($value))
+        ->toThrow(\RuntimeException::class, 'Required build artifact "cycle.schema" has an incompatible Cycle schema payload.');
+});
+
 it('records nonportable schema as skipped instead of exporting runtime objects', function (): void {
     $builder = new SchemaBuilder(static fn (): array => ['runtime-object' => new \stdClass()]);
     $prepared = (new ApplicationBuildOrchestrator([$builder], new BuildStore($this->buildDirectory)))->build();

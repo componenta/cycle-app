@@ -11,7 +11,6 @@ use Componenta\Tokenizer\ClassInfo;
 use Cycle\Annotated\Annotation\Embeddable;
 use Cycle\Annotated\Locator\Embedding;
 use Cycle\Annotated\Locator\EmbeddingLocatorInterface;
-use ReflectionClass;
 
 #[ListenTo(Embeddable::class)]
 final class EmbeddingLocator implements EmbeddingLocatorInterface, FinalizableListenerInterface, FinalizationStateInterface
@@ -28,11 +27,6 @@ final class EmbeddingLocator implements EmbeddingLocatorInterface, FinalizableLi
         }
 
         $reflection = $info->reflector;
-
-        if (!$reflection instanceof ReflectionClass) {
-            return;
-        }
-
         $attributes = $reflection->getAttributes(Embeddable::class);
 
         if ($attributes === []) {

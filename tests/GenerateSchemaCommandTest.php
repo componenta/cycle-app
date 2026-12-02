@@ -154,13 +154,48 @@ it('reports successful schema publication when the OPcache API is restricted', f
     }
 });
 
-it('retains the previous schema when writing the replacement stops partway through', function (): void {
+it('preserves both publication and cleanup failures in the console error', function (): void {
+    $directory = sys_get_temp_dir() . '/componenta-schema-cleanup-' . bin2hex(random_bytes(10));
+    $target = $directory . '/schema.php';
+    mkdir($target, recursive: true);
+
+    try {
+        $process = proc_open([
+            PHP_BINARY,
+            __DIR__ . '/Fixtures/schema-write-cleanup.php',
+            dirname(__DIR__) . '/vendor/autoload.php',
+            $target,
+        ], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        expect(is_resource($process))->toBeTrue();
+        $output = stream_get_contents($pipes[1]);
+        $errors = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        expect(proc_close($process))->toBe(0, $errors);
+        $failure = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        expect($failure['message'])->toContain('schema.php', 'cleanup could not be completed')
+            ->and($failure['write'])->toContain('Unable to publish')
+            ->and($failure['cleanup'])->toContain('Unable to remove incomplete file');
+    } finally {
+        foreach (glob($directory . '/.componenta-write-*.tmp') ?: [] as $temporary) {
+            unlink($temporary);
+        }
+        rmdir($target);
+        rmdir($directory);
+    }
+});
+
+it('publishes through a writable schema stream and retains the previous schema on failure', function (bool $partial, bool $closeFails): void {
     $directory = sys_get_temp_dir() . '/componenta-schema-partial-' . bin2hex(random_bytes(10));
     mkdir($directory);
     $target = $directory . '/schema.php';
     $previous = '<?php return ["previous" => true];';
     file_put_contents($target, $previous);
     SchemaPartialWriteStream::$directory = $directory;
+    SchemaPartialWriteStream::$partial = $partial;
+    SchemaPartialWriteStream::$closeFails = $closeFails;
+    SchemaPartialWriteStream::$writeAttempts = 0;
     stream_wrapper_register('schemapartial', SchemaPartialWriteStream::class);
     $entities = new EntityLocator();
     $entities->finalize();
@@ -182,9 +217,15 @@ it('retains the previous schema when writing the replacement stops partway throu
             new ArrayInput(['command' => 'db:schema', '--output' => 'schemapartial://cache/schema.php']),
             $output,
         );
-        expect($status)->not->toBe(Command::SUCCESS);
-        expect($output->fetch())->toContain('schema.php')->not->toContain('Schema written');
-        expect(file_get_contents($target))->toBe($previous);
+        expect(SchemaPartialWriteStream::$writeAttempts)->toBeGreaterThan(0);
+        if ($partial) {
+            expect($status)->not->toBe(Command::SUCCESS);
+            expect($output->fetch())->toContain('schema.php')->not->toContain('Schema written');
+            expect(file_get_contents($target))->toBe($previous);
+        } else {
+            expect($status)->toBe(Command::SUCCESS);
+            expect(require $target)->toBe([ConfigKey::ROOT => [ConfigKey::SCHEMA => []]]);
+        }
         expect(scandir($directory))->toBe(['.', '..', 'schema.php']);
     } finally {
         stream_wrapper_unregister('schemapartial');
@@ -195,7 +236,11 @@ it('retains the previous schema when writing the replacement stops partway throu
         }
         rmdir($directory);
     }
-});
+})->with([
+    'complete write' => [false, false],
+    'partial write' => [true, false],
+    'partial write with close failure' => [true, true],
+]);
 
 #[Entity(role: 'schema-export', table: 'schema_export')]
 #[SchemaExportMetadata]
@@ -229,6 +274,9 @@ final class SchemaPartialWriteStream
 {
     public mixed $context;
     public static string $directory;
+    public static bool $partial;
+    public static bool $closeFails;
+    public static int $writeAttempts;
     private mixed $stream;
     private bool $started = false;
 
@@ -245,6 +293,10 @@ final class SchemaPartialWriteStream
 
     public function stream_write(string $data): int
     {
+        ++self::$writeAttempts;
+        if (!self::$partial) {
+            return fwrite($this->stream, $data);
+        }
         if ($this->started) {
             return 0;
         }
@@ -253,7 +305,13 @@ final class SchemaPartialWriteStream
     }
 
     public function stream_flush(): bool { return fflush($this->stream); }
-    public function stream_close(): void { fclose($this->stream); }
+    public function stream_close(): void
+    {
+        fclose($this->stream);
+        if (self::$closeFails) {
+            trigger_error('Cannot close the test schema stream.', E_USER_WARNING);
+        }
+    }
     public function stream_stat(): array|false { return fstat($this->stream); }
     public function url_stat(string $path, int $flags): array|false
     {

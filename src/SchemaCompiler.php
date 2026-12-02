@@ -20,6 +20,7 @@ final readonly class SchemaCompiler
 {
     public function __construct(private DatabaseProviderInterface $databases) {}
 
+    /** @return array<array-key, mixed> */
     public function compile(
         EntityLocatorInterface $entities,
         EmbeddingLocatorInterface $embeddings,
@@ -49,7 +50,11 @@ final readonly class SchemaCompiler
         );
     }
 
-    /** Build from current source without running application discovery bootloaders. */
+    /**
+     * Build from current source without running application discovery bootloaders.
+     *
+     * @return array<array-key, mixed>
+     */
     public function fromClasses(ClassIteratorInterface $classes): array
     {
         $entities = new EntityLocator();

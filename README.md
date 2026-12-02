@@ -48,13 +48,16 @@ When `componenta/app-console` is installed, this package contributes the databas
 
 | Command | Purpose |
 |---|---|
-| `db:create` | Create the configured database when the driver supports it. |
+| `db:create` | Create an empty migration file in the configured migrations directory. |
 | `db:generate` | Generate migrations from the current ORM schema diff. |
 | `db:schema` | Generate and cache the Cycle ORM schema. |
 | `db:migrate` | Execute pending migrations. |
 | `db:rollback` | Roll back migrations. |
 | `db:status` | Show migration status. |
 | `db:sync` | Generate and apply migrations, then regenerate ORM schema. |
+
+`db:create` creates a new file exclusively. On POSIX, the process umask controls
+the permissions of the new migration file.
 
 ```bash
 php bin/console.php db:status
@@ -111,7 +114,8 @@ artifact to be marked skipped. Use explicit runtime schema configuration for
 such values. Discovery and compiler failures propagate and prevent publication
 of the new generation. A deployment that requires a prepared schema can include
 `ConfigKey::SCHEMA_ARTIFACT` in App's required-artifact policy; a skipped or missing
-schema then prevents activation. Do not require that artifact when intentionally
+schema then prevents activation. An incompatible schema payload in a selected
+required artifact also fails schema initialization. Do not require that artifact when intentionally
 using an explicit schema configuration instead.
 
 Prepared maps are tied to a deployment generation. Rebuild when entity mappings,

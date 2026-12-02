@@ -4,7 +4,14 @@ declare(strict_types=1);
 
 namespace Componenta\Cycle\App\Console;
 
+use Componenta\Stdlib\Exception\FileWriteDestinationExistsException;
+use Componenta\Stdlib\Exception\FileWriteExceptionInterface;
+use Componenta\Stdlib\FileWriteOptions;
+use Componenta\Stdlib\FileWriter;
 use Cycle\Migrations\Config\MigrationConfig;
+use ParseError;
+use PhpToken;
+use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -18,6 +25,12 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 )]
 final class CreateCommand extends Command
 {
+    /** Zend reserves these class names during compilation, including names accepted by TOKEN_PARSE. */
+    private const array RESERVED_CLASS_NAMES = [
+        'array', 'bool', 'callable', 'false', 'float', 'int', 'iterable', 'mixed',
+        'never', 'null', 'object', 'parent', 'self', 'static', 'string', 'true', 'void',
+    ];
+
     public function __construct(
         private readonly MigrationConfig $config,
     ) {
@@ -41,34 +54,57 @@ final class CreateCommand extends Command
         /** @var string $name */
         $name = $input->getArgument('name');
 
-        if (!preg_match('/^[A-Z][a-zA-Z0-9]+$/', $name)) {
+        if (!preg_match('/\A[A-Z][a-zA-Z0-9]+\z/', $name)) {
             $io->error('Migration name must be PascalCase (e.g., CreatePostsTable)');
+            return Command::FAILURE;
+        }
+        if (!self::canDeclareClass($name)) {
+            $io->error('Migration name is reserved by PHP.');
             return Command::FAILURE;
         }
 
         $timestamp = date('Ymd.His');
         $className = $name;
-        $fileName = sprintf('%s_%s.php', $timestamp, $this->toSnakeCase($name));
-        $filePath = rtrim($this->config->getDirectory(), '/') . '/' . $fileName;
-
-        if (file_exists($filePath)) {
-            $io->error(sprintf('Migration file already exists: %s', $fileName));
-            return Command::FAILURE;
-        }
+        $fileName = sprintf('%s_0_%s.php', $timestamp, $this->toSnakeCase($name));
+        $directory = $this->config->getDirectory();
+        $filePath = rtrim($directory === '' ? '.' : $directory, '/') . '/' . $fileName;
 
         $namespace = $this->config->getNamespace() ?: 'Migration';
         $content = $this->generateMigrationContent($namespace, $className);
 
-        if (!is_dir(dirname($filePath))) {
-            mkdir(dirname($filePath), 0755, true);
+        $permissions = DIRECTORY_SEPARATOR === '/' ? 0o666 & ~umask() : null;
+        try {
+            FileWriter::create($filePath, $content, new FileWriteOptions(
+                permissions: $permissions,
+                directoryPermissions: 0o755,
+            ));
+        } catch (FileWriteDestinationExistsException) {
+            $io->error(sprintf('Migration file already exists: %s', $fileName));
+            return Command::FAILURE;
+        } catch (FileWriteExceptionInterface $failure) {
+            $io->error(sprintf('Cannot create migration %s. %s', $fileName, $failure->getMessage()));
+            return Command::FAILURE;
         }
-
-        file_put_contents($filePath, $content);
 
         $io->success(sprintf('Created migration: %s', $fileName));
         $io->text(sprintf('Path: <comment>%s</comment>', $filePath));
 
         return Command::SUCCESS;
+    }
+
+    private static function canDeclareClass(string $name): bool
+    {
+        if (in_array(strtolower($name), self::RESERVED_CLASS_NAMES, true)) {
+            return false;
+        }
+
+        try {
+            PhpToken::tokenize('<?php final class ' . $name . ' {}', TOKEN_PARSE);
+        } catch (ParseError) {
+            return false;
+        }
+
+        return true;
     }
 
     private function generateMigrationContent(string $namespace, string $className): string
@@ -80,9 +116,7 @@ declare(strict_types=1);
 
 namespace {$namespace};
 
-use Cycle\Migrations\Migration;
-
-final class $className extends Migration
+final class $className extends \\Cycle\\Migrations\\Migration
 {
     protected const string DATABASE = 'default';
 
@@ -105,6 +139,11 @@ PHP;
 
     private function toSnakeCase(string $input): string
     {
-        return strtolower(preg_replace('/(?<!^)[A-Z]/', '_$0', $input));
+        $result = preg_replace('/(?<!^)[A-Z]/', '_$0', $input);
+        if ($result === null) {
+            throw new RuntimeException('Cannot normalize migration name.');
+        }
+
+        return strtolower($result);
     }
 }
