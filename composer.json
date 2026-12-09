@@ -46,8 +46,7 @@
             ]
         },
         "branch-alias": {
-            "dev-main": "3.0.x-dev",
-            "dev-refactor/unified-application-build-2026-11-27": "3.0.x-dev"
+            "dev-main": "3.0.x-dev"
         }
     },
     "config": {
