@@ -7,7 +7,6 @@ namespace Componenta\Cycle\App\Console;
 use Cycle\Migrations\Migrator;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -19,6 +18,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 )]
 final class RollbackCommand extends Command
 {
+    use SchemaGenerationTrait;
+
     public function __construct(
         private readonly Migrator $migrator,
     ) {
@@ -100,41 +101,5 @@ final class RollbackCommand extends Command
         }
 
         return Command::SUCCESS;
-    }
-
-    private function handleSchemaGeneration(
-        InputInterface $input,
-        OutputInterface $output,
-        SymfonyStyle $io,
-    ): void {
-        if ($input->getOption('no-schema')) {
-            return;
-        }
-
-        $shouldGenerate = $input->getOption('schema')
-            || $io->confirm('Regenerate ORM schema?', true);
-
-        if (!$shouldGenerate) {
-            return;
-        }
-
-        $application = $this->getApplication();
-
-        if ($application === null) {
-            $io->warning('Cannot regenerate schema: application not available.');
-            return;
-        }
-
-        if (!$application->has('db:schema')) {
-            $io->warning('Cannot regenerate schema: db:schema command not found.');
-            return;
-        }
-
-        $io->newLine();
-
-        $application->find('db:schema')->run(
-            new ArrayInput([]),
-            $output,
-        );
     }
 }

@@ -11,15 +11,19 @@ use Componenta\Cycle\App\Console\RollbackCommand;
 use Componenta\Cycle\App\Console\StatusCommand;
 use Componenta\Cycle\App\Locator\EmbeddingLocator;
 use Componenta\Cycle\App\Locator\EntityLocator;
+use Componenta\Cycle\App\SchemaCompiler;
+use Componenta\Cycle\Mapper\LazyGhostMapper;
 use Componenta\Tokenizer\ClassInfo;
 use Cycle\Annotated\Annotation\Column;
 use Cycle\Annotated\Annotation\Entity;
+use Cycle\Annotated\Annotation\Table\Index;
 use Cycle\Database\Config\DatabaseConfig;
 use Cycle\Database\Config\SQLiteDriverConfig;
 use Cycle\Database\DatabaseManager;
 use Cycle\Migrations\Config\MigrationConfig;
 use Cycle\Migrations\FileRepository;
 use Cycle\Migrations\Migrator;
+use Cycle\ORM\SchemaInterface;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -64,6 +68,13 @@ it('creates a discoverable migration and runs the CLI migration lifecycle agains
         expect($run('db:create', ['name' => 'Seed']))->toContain('Created migration');
         expect($run('db:status'))->toContain('seed', 'Executed: 0', 'Pending: 1');
 
+        $schema = (new SchemaCompiler($databases))->compile($entities, $embeddings);
+        $item = $schema['migration-lifecycle-item'];
+        expect($item[SchemaInterface::MAPPER])->toBe(LazyGhostMapper::class)
+            ->and($item[SchemaInterface::TYPECAST]['id'])->toBe('int')
+            ->and(glob($directory . '/*.php'))->toHaveCount(1)
+            ->and($database->hasTable($table))->toBeFalse();
+
         expect($run('db:generate'))->toContain('Generated 1 migration(s).');
         expect($run('db:status'))->toContain('Executed: 0', 'Pending: 2');
         expect($database->hasTable($table))->toBeFalse();
@@ -73,7 +84,8 @@ it('creates a discoverable migration and runs the CLI migration lifecycle agains
         expect($run('db:status'))->toContain('Executed: 1', 'Pending: 1');
         expect($run('db:migrate', ['--force' => true, '--no-schema' => true]))
             ->toContain('Executed 1 migration(s).');
-        expect($database->hasTable($table))->toBeTrue();
+        expect($database->hasTable($table))->toBeTrue()
+            ->and($database->table($table)->hasIndex(['code']))->toBeTrue();
         expect($run('db:status'))->toContain('Executed: 2', 'Pending: 0');
         expect($run('db:migrate', ['--force' => true, '--no-schema' => true]))->toContain('Nothing to migrate.');
 
@@ -173,8 +185,12 @@ it('uses the native creation permissions for migration files', function (): void
 });
 
 #[Entity(role: 'migration-lifecycle-item', table: 'migration_lifecycle_items')]
+#[Index(columns: ['code'])]
 final class MigrationLifecycleItem
 {
     #[Column(type: 'primary')]
     public int $id;
+
+    #[Column(type: 'string')]
+    public string $code;
 }

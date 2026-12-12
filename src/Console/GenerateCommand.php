@@ -4,14 +4,11 @@ declare(strict_types=1);
 
 namespace Componenta\Cycle\App\Console;
 
+use Componenta\Cycle\App\Internal\SchemaCompilation;
 use Componenta\Cycle\App\Locator\EmbeddingLocator;
 use Componenta\Cycle\App\Locator\EntityLocator;
-use Componenta\Cycle\Mapper\LazyGhostMapper;
-use Cycle\Annotated;
 use Cycle\Database\DatabaseProviderInterface;
-use Cycle\ORM\SchemaInterface;
 use Cycle\Migrations\Migrator;
-use Cycle\Schema;
 use Cycle\Schema\Generator\Migrations\GenerateMigrations;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -35,13 +32,6 @@ final class GenerateCommand extends Command
         parent::__construct();
     }
 
-    private function createDefaults(): Schema\Defaults
-    {
-        return (new Schema\Defaults())->merge([
-            SchemaInterface::MAPPER => LazyGhostMapper::class,
-        ]);
-    }
-
     protected function configure(): void
     {
         $this
@@ -59,7 +49,15 @@ final class GenerateCommand extends Command
 
         $beforeCount = count($this->migrator->getMigrations());
 
-        $this->compileSchema();
+        SchemaCompilation::compile(
+            $this->dbal,
+            $this->entityLocator,
+            $this->embeddingLocator,
+            migrations: new GenerateMigrations(
+                $this->migrator->getRepository(),
+                $this->migrator->getConfig(),
+            ),
+        );
 
         $afterCount = count($this->migrator->getMigrations());
         $generated = $afterCount - $beforeCount;
@@ -101,32 +99,5 @@ final class GenerateCommand extends Command
         }
 
         return Command::SUCCESS;
-    }
-
-    private function compileSchema(): void
-    {
-        new Schema\Compiler()->compile(
-            new Schema\Registry($this->dbal, $this->createDefaults()),
-            [
-                new Annotated\Embeddings($this->embeddingLocator),
-                new Annotated\Entities($this->entityLocator),
-                new Annotated\TableInheritance(),
-                new Annotated\MergeColumns(),
-                new Schema\Generator\ResetTables(),
-                new Schema\Generator\GenerateRelations(),
-                new Schema\Generator\GenerateModifiers(),
-                new Schema\Generator\ValidateEntities(),
-                new Schema\Generator\RenderTables(),
-                new Schema\Generator\RenderRelations(),
-                new Schema\Generator\RenderModifiers(),
-                new Schema\Generator\ForeignKeys(),
-                new Annotated\MergeIndexes(),
-                new GenerateMigrations(
-                    $this->migrator->getRepository(),
-                    $this->migrator->getConfig(),
-                ),
-                new Schema\Generator\GenerateTypecast(),
-            ],
-        );
     }
 }
