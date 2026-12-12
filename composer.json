@@ -9,7 +9,7 @@
         "componenta/app": "^6.0.0",
         "componenta/app-console": "^6.0.0",
         "componenta/class-finder": "^2.2.0",
-        "componenta/config": "^4.0.0",
+        "componenta/config": "^4.1",
         "componenta/cycle": "^2.0.0",
         "componenta/file-writer": "^1.0",
         "componenta/tokenizer": "^1.0",

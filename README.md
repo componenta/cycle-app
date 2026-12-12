@@ -10,11 +10,13 @@ Use it in a Componenta application that wants framework-managed Cycle discovery.
 composer require componenta/cycle-app
 ```
 
-Version 3 requires PHP 8.5.13+, App 6, Console 6, Config 4 and Cycle 2. It adopts
+Version 3 requires PHP 8.5.13+, App 6, Console 6, Config 4.1 and Cycle 2. It adopts
 the shared application build contract. Version 2 applications using Config 3 and
 Console 5 must upgrade those dependencies together.
 
-Register its provider after the Cycle runtime provider:
+The schema, schema builder and entity locator factories receive `Componenta\Config\ContainerValue`. The schema builder resolves discovery and database services when preparation runs.
+
+Register its provider after the Cycle runtime provider.
 
 ```php
 return [

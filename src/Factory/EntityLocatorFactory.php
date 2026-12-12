@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Componenta\Cycle\App\Factory;
 
+use Componenta\Config\ContainerValue;
 use Componenta\Cycle\App\Locator\EntityLocator;
-use Psr\Container\ContainerInterface;
 
 final class EntityLocatorFactory
 {
-    public function __invoke(ContainerInterface $container): EntityLocator
+    public function __invoke(ContainerValue $container): EntityLocator
     {
         return new EntityLocator();
     }
