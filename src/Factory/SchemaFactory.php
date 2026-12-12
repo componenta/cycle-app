@@ -23,10 +23,10 @@ final class SchemaFactory
             return (new CycleSchemaFactory())($container);
         }
 
-        if ($container->config->bool(ConfigKey::PREPARE_SCHEMA, false)
-            && $container->has(AppConfigKey::PREPARED_BUILD)
-        ) {
-            $prepared = $container->get(AppConfigKey::PREPARED_BUILD, PreparedBuild::class);
+        $prepared = $container->config->bool(ConfigKey::PREPARE_SCHEMA, false)
+            ? $container->findService(AppConfigKey::PREPARED_BUILD, PreparedBuild::class)
+            : null;
+        if ($prepared !== null) {
             $payload = $prepared->read(ConfigKey::SCHEMA_ARTIFACT);
             if ($payload !== null && self::validPayload($payload)) {
                 return new Schema($payload['schema']);

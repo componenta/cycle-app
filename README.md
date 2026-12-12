@@ -14,7 +14,7 @@ Version 3 requires PHP 8.5.13+, App 6, Console 6, Config 4.1 and Cycle 2. It ado
 the shared application build contract. Version 2 applications using Config 3 and
 Console 5 must upgrade those dependencies together.
 
-The schema, schema builder and entity locator factories receive `Componenta\Config\ContainerValue`. The schema builder resolves discovery and database services when preparation runs.
+The schema, schema builder and entity locator factories receive `Componenta\Config\ContainerValue`. The schema builder resolves discovery and database services through `service()` when preparation runs. The schema factory looks up an optional snapshot with `findService(AppConfigKey::PREPARED_BUILD, PreparedBuild::class)` only when preparation is enabled and no explicit schema was supplied.
 
 Register its provider after the Cycle runtime provider.
 

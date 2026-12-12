@@ -14,6 +14,7 @@ use Componenta\Config\ConfigKey as DependencyConfigKey;
 use Componenta\Config\ConfigFactory;
 use Componenta\Config\ContainerValue;
 use Componenta\Config\Environment;
+use Componenta\Config\Exception\InvalidContainerValueException;
 use Componenta\Cycle\App\Build\SchemaBuilder;
 use Componenta\Cycle\App\ConfigKey;
 use Componenta\Cycle\App\ConfigProvider;
@@ -154,7 +155,17 @@ it('preserves native source behavior when no prepared snapshot is selected by DI
     $container = (new ContainerFactory())->create($composition->config, $composition->dependencies);
 
     expect($container->has(AppConfigKey::PREPARED_BUILD))->toBeFalse()
-        ->and($container->get(SchemaInterface::class)->getRoles())->toBe([]);
+        ->and($container->service(SchemaInterface::class)->getRoles())->toBe([]);
+});
+
+it('rejects invalid prepared build services before reading the schema', function (): void {
+    $container = cycleBuildContainerValue(
+        new CycleBuildContainer([AppConfigKey::PREPARED_BUILD => new \stdClass()]),
+        [ConfigKey::PREPARE_SCHEMA => true],
+    );
+
+    expect(fn () => (new SchemaFactory())($container))
+        ->toThrow(InvalidContainerValueException::class, AppConfigKey::PREPARED_BUILD);
 });
 
 it('does not load a prepared schema after the opt-in is disabled', function (): void {
@@ -186,7 +197,7 @@ it('loads prepared schema through the combined Cycle and application providers',
     );
     $container = (new ContainerFactory())->create($composition->config, $composition->dependencies);
 
-    expect($container->get(SchemaInterface::class)->getRoles())->toBe(['prepared-schema']);
+    expect($container->service(SchemaInterface::class)->getRoles())->toBe(['prepared-schema']);
 });
 
 it('falls back as a complete unit for missing incompatible or malformed artifacts', function (?array $payload, int $version): void {

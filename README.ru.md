@@ -10,9 +10,11 @@
 composer require componenta/cycle-app
 ```
 
-Версия 3 требует PHP 8.5.13+, App 6, Console 6, Config 4 и Cycle 2. Она использует
+Версия 3 требует PHP 8.5.13+, App 6, Console 6, Config 4.1 и Cycle 2. Она использует
 общий контракт сборки приложения. Приложения на версии 2 с Config 3 и Console 5
 должны обновить эти зависимости одновременно.
+
+Фабрики получают `Componenta\Config\ContainerValue`. Сборщик запрашивает сервисы обнаружения классов и базы данных через `service()` во время подготовки. Фабрика схемы ищет снимок через `findService(AppConfigKey::PREPARED_BUILD, PreparedBuild::class)` только при включённой подготовке и отсутствии явной схемы.
 
 Регистрируйте провайдер после рантайм-провайдера Cycle:
 

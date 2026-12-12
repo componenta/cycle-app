@@ -27,9 +27,9 @@ final class SchemaBuilderFactory
         }
 
         return new SchemaBuilder(static function () use ($container): array {
-            $classes = $container->get(AppConfigKey::DISCOVERY_SOURCE, ClassIteratorInterface::class);
+            $classes = $container->service(AppConfigKey::DISCOVERY_SOURCE, ClassIteratorInterface::class);
             $compiler = new SchemaCompiler(
-                $container->get(DatabaseProviderInterface::class),
+                $container->service(DatabaseProviderInterface::class),
             );
 
             return $compiler->fromClasses($classes);
