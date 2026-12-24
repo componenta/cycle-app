@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Componenta\Cycle\App\Console;
 
+use Componenta\Cycle\App\Internal\MigrationFiles;
+use Cycle\Database\DatabaseProviderInterface;
 use Cycle\Migrations\Migrator;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -22,6 +24,7 @@ final class RollbackCommand extends Command
 
     public function __construct(
         private readonly Migrator $migrator,
+        private readonly DatabaseProviderInterface $dbal,
     ) {
         parent::__construct();
     }
@@ -59,7 +62,9 @@ final class RollbackCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
 
-        $this->migrator->configure();
+        if (!MigrationFiles::configure($this->migrator, $this->dbal, $io)) {
+            return Command::FAILURE;
+        }
 
         $io->title('Database Rollback');
 
@@ -95,11 +100,10 @@ final class RollbackCommand extends Command
 
         if ($count === 0) {
             $io->warning('Nothing to rollback.');
-        } else {
-            $io->success(sprintf('Rolled back %d migration(s).', $count));
-            $this->handleSchemaGeneration($input, $output, $io);
+            return Command::SUCCESS;
         }
 
-        return Command::SUCCESS;
+        $io->success(sprintf('Rolled back %d migration(s).', $count));
+        return $this->handleSchemaGeneration($input, $output, $io);
     }
 }

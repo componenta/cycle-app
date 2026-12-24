@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Componenta\Cycle\App\Console;
 
+use Componenta\Cycle\App\Internal\MigrationFiles;
+use Cycle\Database\DatabaseProviderInterface;
 use Cycle\Migrations\Migrator;
 use Cycle\Migrations\State;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -23,6 +25,7 @@ final class MigrateCommand extends Command
 
     public function __construct(
         private readonly Migrator $migrator,
+        private readonly DatabaseProviderInterface $dbal,
     ) {
         parent::__construct();
     }
@@ -60,9 +63,11 @@ final class MigrateCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
 
-        $this->migrator->configure();
+        if (!MigrationFiles::configure($this->migrator, $this->dbal, $io)) {
+            return Command::FAILURE;
+        }
 
-        $pending = $this->getPendingMigrations();
+        $pending = MigrationFiles::pendingNames($this->migrator);
 
         if ($pending === []) {
             $io->success('Nothing to migrate.');
@@ -100,27 +105,7 @@ final class MigrateCommand extends Command
         $io->newLine();
         $io->success(sprintf('Executed %d migration(s).', $count));
 
-        $this->handleSchemaGeneration($input, $output, $io);
-
-        return Command::SUCCESS;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function getPendingMigrations(): array
-    {
-        $pending = [];
-
-        foreach ($this->migrator->getMigrations() as $migration) {
-            $state = $migration->getState();
-
-            if ($state->getStatus() !== State::STATUS_EXECUTED) {
-                $pending[] = $state->getName();
-            }
-        }
-
-        return $pending;
+        return $this->handleSchemaGeneration($input, $output, $io);
     }
 
     private function formatStatus(State $state): string

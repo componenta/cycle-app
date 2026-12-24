@@ -83,10 +83,11 @@ final class GenerateSchemaCommand extends Command
     /** @param array<array-key, mixed> $schema */
     private function writeSchema(array $schema, string $path): void
     {
-        $expression = VarExport::withDefaults()->export([
+        $strictTypes = true;
+        $expression = VarExport::withDefaults(targetStrictTypes: $strictTypes)->export([
             ConfigKey::ROOT => [ConfigKey::SCHEMA => $schema],
         ]);
-        $content = "<?php\n\ndeclare(strict_types=1);\n\n";
+        $content = "<?php\n\ndeclare(strict_types=" . (int) $strictTypes . ");\n\n";
         $content .= "/**\n * Auto-generated Cycle ORM schema.\n";
         $content .= " * Generated at: " . date('Y-m-d H:i:s') . "\n";
         $content .= " */\n\nreturn " . $expression . ";\n";

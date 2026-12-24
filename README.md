@@ -29,10 +29,10 @@ return [
 
 | Package | Why it matters here |
 |---|---|
-| `componenta/cycle` | Owns repositories, data fetchers, filters, typecasts, and runtime factories. |
+| `componenta/cycle` | Provides data fetchers, filters, typecasts and runtime factories. |
 | `componenta/class-finder` | Finds entities and embeddables in configured directories. |
 | `componenta/app` | Prepares shared discovery, publishes build generations and runs application bootloaders. |
-| `cycle/orm` | Consumes the final ORM configuration. |
+| `cycle/orm` | Consumes the final ORM configuration and provides `Cycle\ORM\Select\Repository`. |
 
 ## What It Adds
 
@@ -59,7 +59,41 @@ When `componenta/app-console` is installed, this package contributes the databas
 | `db:sync` | Generate and apply migrations, then regenerate ORM schema. |
 
 `db:create` creates a new file exclusively. On POSIX, the process umask controls
-the permissions of the new migration file.
+its permissions. The fully qualified class name must be unique across the
+configured directory and all vendor migration directories. PHP class names
+are case-insensitive. With the file repository, duplicate declarations stop
+status, generation, migration and rollback before database configuration.
+
+The runtime passes `vendorDirectories` through to `MigrationConfig`. In each
+migration journal, creation time (to the second) and migration name must be
+unique together. Different chunks, directories and class names can still
+collide. These commands reject collisions before creating the journal or
+calling `up()` or `down()`. Aliases sharing a write driver and table prefix
+share a journal. For an existing collision, inspect the schema and the
+recorded migration before renaming files or attempting a rollback.
+
+On MySQL, names in the same second are compared using the collation of
+the journal's `migration` column. A new journal inherits the database
+default. Depending on the collation, `seed`, `Seed` and `séed` can match.
+
+The journal name must be valid UTF-8 and fit in 191 characters.
+`db:create` checks the name after conversion to `snake_case`, before writing
+the file. The commands also check existing migrations, including vendor
+files. If recording an earlier run failed, verify its changes before retrying.
+
+When constructing `StatusCommand`, `MigrateCommand` or `RollbackCommand`
+directly, pass the migrator and the same `DatabaseProviderInterface` used
+to build it. The container resolves both dependencies automatically.
+
+Apply pending migrations with `db:migrate` before running `db:generate`,
+`db:generate --run` or `db:sync`. These commands return a failure while a
+migration is pending, even when the schema has no changes. They leave the
+pending files in place and skip generation and execution.
+
+After a migration or rollback, requested schema regeneration passes the exit
+code of `db:schema` back to the caller. An unavailable schema command also
+causes failure. The database changes have already been applied. Resolve the
+schema error and run `db:schema` separately. Use `--no-schema` to skip this step.
 
 ```bash
 php bin/console.php db:status
@@ -94,6 +128,13 @@ generation paths, atomic publication and cleaning. It does not write a separate
 `config/autoload/cycle.local.php` file. The existing `db:schema --output=...`
 command still writes that standalone configuration when requested.
 
+The standalone schema uses `declare(strict_types=1)`. Declare typecast closures
+in files with the same setting. The command requires a version of
+`componenta/var-export` that accepts `VarExport::withDefaults(targetStrictTypes: true)`.
+If a closure uses weak typing or reads a file-dependent constant such as
+`__COMPILER_HALT_OFFSET__`, `db:schema` reports an export error before writing.
+An existing schema stays intact and a missing file is not created.
+
 Compilation can read table metadata through Cycle's database provider and run
 trusted entity attributes and schema modifiers. It is not an offline build
 guarantee. The compiler does not run schema synchronization, execute migrations,
@@ -124,6 +165,14 @@ Prepared maps are tied to a deployment generation. Rebuild when entity mappings,
 schema modifiers, or relevant database configuration change; long-running workers
 keep their selected generation until restarted. This package does not watch
 database metadata or regenerate artifacts in serving processes.
+
+## Migration tests
+
+Run `composer test` with SQLite. To include the MySQL collation checks,
+set `CYCLE_TEST_DB_DRIVER=mysql` and `CYCLE_TEST_DB_NAME` to a disposable
+database with `pdo_mysql` enabled. Configure `CYCLE_TEST_DB_HOST`,
+`CYCLE_TEST_DB_PORT`, `CYCLE_TEST_DB_USER` and `CYCLE_TEST_DB_PASSWORD`
+for that database. The tests create, alter and drop a randomly prefixed journal.
 
 ## Boundaries
 

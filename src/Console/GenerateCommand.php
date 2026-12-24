@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Cycle\App\Console;
 
+use Componenta\Cycle\App\Internal\MigrationFiles;
 use Componenta\Cycle\App\Internal\SchemaCompilation;
 use Componenta\Cycle\App\Locator\EmbeddingLocator;
 use Componenta\Cycle\App\Locator\EntityLocator;
@@ -43,12 +44,16 @@ final class GenerateCommand extends Command
         $io = new SymfonyStyle($input, $output);
 
         $io->title('Generate Migrations');
+        if (!MigrationFiles::configure($this->migrator, $this->dbal, $io)) {
+            return Command::FAILURE;
+        }
+
+        if (MigrationFiles::pendingNames($this->migrator) !== []) {
+            $io->error('Pending migrations. Run db:migrate before generating new migrations.');
+            return Command::FAILURE;
+        }
+
         $io->text('Analyzing entity definitions...');
-
-        $this->migrator->configure();
-
-        $beforeCount = count($this->migrator->getMigrations());
-
         SchemaCompilation::compile(
             $this->dbal,
             $this->entityLocator,
@@ -59,8 +64,11 @@ final class GenerateCommand extends Command
             ),
         );
 
-        $afterCount = count($this->migrator->getMigrations());
-        $generated = $afterCount - $beforeCount;
+        if (!MigrationFiles::validateRepository($this->migrator, $this->dbal, $io)) {
+            return Command::FAILURE;
+        }
+        $migrations = MigrationFiles::pendingNames($this->migrator);
+        $generated = count($migrations);
 
         if ($generated === 0) {
             $io->success('Schema is up to date. No migrations generated.');
@@ -69,16 +77,8 @@ final class GenerateCommand extends Command
 
         $io->success(sprintf('Generated %d migration(s).', $generated));
 
-        $migrations = array_slice(
-            iterator_to_array($this->migrator->getMigrations()),
-            $beforeCount,
-        );
-
-        foreach ($migrations as $migration) {
-            $io->writeln(sprintf(
-                '  <info>+</info> %s',
-                $migration->getState()->getName(),
-            ));
+        foreach ($migrations as $name) {
+            $io->writeln(sprintf('  <info>+</info> %s', $name));
         }
 
         if ($input->getOption('run')) {

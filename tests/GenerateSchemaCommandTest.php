@@ -92,7 +92,8 @@ it('reports a failed schema write and cleans up unpublished files', function ():
         $status = $application->run(new ArrayInput(['command' => 'db:schema', '--output' => $target]), $output);
         $restored = set_error_handler($previous);
         restore_error_handler();
-        $display = $output->fetch();
+        // Symfony may wrap the path in the middle of the filename.
+        $display = preg_replace('/\h*\R\h*/', '', $output->fetch());
 
         expect($status)->not->toBe(Command::SUCCESS);
         expect($display)->toContain('schema.php')->not->toContain('Schema written');

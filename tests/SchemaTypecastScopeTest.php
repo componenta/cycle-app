@@ -10,8 +10,11 @@ use Componenta\Cycle\App\Console\GenerateSchemaCommand;
 use Componenta\Cycle\App\Locator\EmbeddingLocator;
 use Componenta\Cycle\App\Locator\EntityLocator;
 use Componenta\Cycle\App\SchemaCompiler;
+use Componenta\Cycle\App\Tests\Fixtures\CoerciveTypecastEntity;
+use Componenta\Cycle\App\Tests\Fixtures\FileDependentTypecastEntity;
 use Componenta\Cycle\ConfigKey;
 use Componenta\Tokenizer\ClassInfo;
+use Componenta\VarExport\Exception\ExportException;
 use Cycle\Annotated\Annotation\Column;
 use Cycle\Annotated\Annotation\Entity;
 use Cycle\Database\Config\SQLiteDriverConfig;
@@ -27,9 +30,11 @@ use ReflectionFunction;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
-it('preserves unscoped typecast visibility when schema configuration is loaded inside a class', function (): void {
+/** @return array{DatabaseProviderInterface, EntityLocator, EmbeddingLocator} */
+function schemaTypecastServices(string $entity): array
+{
     $entities = new EntityLocator();
-    $entities->handle(new ClassInfo(UnscopedTypecastEntity::class));
+    $entities->handle(new ClassInfo($entity));
     $entities->finalize();
     $embeddings = new EmbeddingLocator();
     $embeddings->finalize();
@@ -38,6 +43,62 @@ it('preserves unscoped typecast visibility when schema configuration is loaded i
         public function __construct(private DatabaseInterface $connection) {}
         public function database(?string $database = null): DatabaseInterface { return $this->connection; }
     };
+
+    return [$databases, $entities, $embeddings];
+}
+
+it('keeps the previous schema when a typecast depends on the source file', function (): void {
+    require_once __DIR__ . '/Fixtures/FileDependentTypecastEntity.php';
+    [$databases, $entities, $embeddings] = schemaTypecastServices(FileDependentTypecastEntity::class);
+    $schema = new Schema((new SchemaCompiler($databases))->compile($entities, $embeddings));
+    $cast = $schema->define('file-dependent-typecast', SchemaInterface::TYPECAST)['value'];
+    expect($cast(7))->toBe(7);
+
+    $file = sys_get_temp_dir() . '/componenta-typecast-' . bin2hex(random_bytes(10)) . '.php';
+    $previous = '<?php return ["previous" => true];';
+    try {
+        file_put_contents($file, $previous);
+        $command = new CommandTester(new GenerateSchemaCommand($databases, $entities, $embeddings));
+        expect(fn () => $command->execute(['--output' => $file]))
+            ->toThrow(ExportException::class, '__COMPILER_HALT_OFFSET__');
+        expect(file_get_contents($file))->toBe($previous);
+    } finally {
+        if (is_file($file)) {
+            unlink($file);
+        }
+    }
+});
+
+it('rejects a coercive typecast before publishing a strict schema', function (bool $existing): void {
+    require_once __DIR__ . '/Fixtures/CoerciveTypecastEntity.php';
+    [$databases, $entities, $embeddings] = schemaTypecastServices(CoerciveTypecastEntity::class);
+    $schema = new Schema((new SchemaCompiler($databases))->compile($entities, $embeddings));
+    $cast = $schema->define('coercive-typecast', SchemaInterface::TYPECAST)['value'];
+    expect($cast(7))->toBe(7);
+
+    $file = sys_get_temp_dir() . '/componenta-coercive-' . bin2hex(random_bytes(10)) . '.php';
+    $previous = '<?php return ["previous" => true];';
+    try {
+        if ($existing) {
+            file_put_contents($file, $previous);
+        }
+        $command = new CommandTester(new GenerateSchemaCommand($databases, $entities, $embeddings));
+        expect(fn () => $command->execute(['--output' => $file]))
+            ->toThrow(ExportException::class, 'strict_types');
+        if ($existing) {
+            expect(file_get_contents($file))->toBe($previous);
+        } else {
+            expect(file_exists($file))->toBeFalse();
+        }
+    } finally {
+        if (is_file($file)) {
+            unlink($file);
+        }
+    }
+})->with(['first write' => false, 'replacement' => true]);
+
+it('preserves unscoped typecast visibility when schema configuration is loaded inside a class', function (): void {
+    [$databases, $entities, $embeddings] = schemaTypecastServices(UnscopedTypecastEntity::class);
     $source = new Schema((new SchemaCompiler($databases))->compile($entities, $embeddings));
     $original = $source->define('unscoped-typecast', SchemaInterface::TYPECAST)['value'];
     $directory = sys_get_temp_dir() . '/componenta-schema-typecast-scope-' . bin2hex(random_bytes(10));

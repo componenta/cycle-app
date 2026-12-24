@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Componenta\Cycle\App\Console;
 
+use Componenta\Cycle\App\Internal\MigrationFiles;
+use Cycle\Database\DatabaseProviderInterface;
 use Cycle\Migrations\Migrator;
 use Cycle\Migrations\State;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -20,6 +22,7 @@ final class StatusCommand extends Command
 {
     public function __construct(
         private readonly Migrator $migrator,
+        private readonly DatabaseProviderInterface $dbal,
     ) {
         parent::__construct();
     }
@@ -28,7 +31,9 @@ final class StatusCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
 
-        $this->migrator->configure();
+        if (!MigrationFiles::configure($this->migrator, $this->dbal, $io)) {
+            return Command::FAILURE;
+        }
 
         $io->title('Migration Status');
 

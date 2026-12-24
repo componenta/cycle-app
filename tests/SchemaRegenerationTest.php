@@ -36,18 +36,19 @@ beforeEach(function (): void {
         'connections' => ['sqlite' => new SQLiteDriverConfig()],
     ]));
     $migrator = new Migrator(new MigrationConfig([]), $databases, $repository);
-    $this->commands = [new MigrateCommand($migrator), new RollbackCommand($migrator)];
+    $this->commands = [new MigrateCommand($migrator, $databases), new RollbackCommand($migrator, $databases)];
 });
 
 it('regenerates schema only after a migration or rollback according to flags and confirmation', function (
     array $options,
     array $answers,
     int $expectedRuns,
+    int $schemaStatus = Command::FAILURE,
 ): void {
     $calls = [];
-    $schema = (new Command('db:schema'))->setCode(static function (InputInterface $input, OutputInterface $output) use (&$calls): int {
+    $schema = (new Command('db:schema'))->setCode(static function (InputInterface $input, OutputInterface $output) use (&$calls, $schemaStatus): int {
         $calls[] = [$input, $output];
-        return Command::FAILURE;
+        return $schemaStatus;
     });
     $application = new Application();
     $application->addCommands([$schema, ...$this->commands]);
@@ -56,7 +57,7 @@ it('regenerates schema only after a migration or rollback according to flags and
         $calls = [];
         $tester = new CommandTester($command);
         $tester->setInputs($answers);
-        expect($tester->execute(['--force' => true] + $options))->toBe(Command::SUCCESS)
+        expect($tester->execute(['--force' => true] + $options))->toBe($expectedRuns ? $schemaStatus : Command::SUCCESS)
             ->and(str_contains($tester->getDisplay(), 'Regenerate ORM schema?'))->toBe($answers !== [])
             ->and($calls)->toHaveCount($expectedRuns);
 
@@ -72,6 +73,8 @@ it('regenerates schema only after a migration or rollback according to flags and
     }
 })->with([
     'explicit request' => [['--schema' => true], [], 1],
+    'successful regeneration' => [['--schema' => true], [], 1, Command::SUCCESS],
+    'preserves the schema exit code' => [['--schema' => true], [], 1, Command::INVALID],
     'explicit skip' => [['--no-schema' => true], [], 0],
     'skip wins' => [['--schema' => true, '--no-schema' => true], [], 0],
     'confirmed' => [[], ['yes'], 1],
@@ -79,7 +82,7 @@ it('regenerates schema only after a migration or rollback according to flags and
     'declined' => [[], ['no'], 0],
 ]);
 
-it('warns when requested schema regeneration is unavailable', function (bool $attached, string $warning): void {
+it('fails when requested schema regeneration is unavailable', function (bool $attached, string $warning): void {
     if ($attached) {
         $application = new Application();
         $application->addCommands($this->commands);
@@ -87,8 +90,8 @@ it('warns when requested schema regeneration is unavailable', function (bool $at
 
     foreach ($this->commands as $command) {
         $tester = new CommandTester($command);
-        expect($tester->execute(['--force' => true, '--schema' => true]))->toBe(Command::SUCCESS)
-            ->and($tester->getDisplay())->toContain($warning);
+        expect($tester->execute(['--force' => true, '--schema' => true]))->toBe(Command::FAILURE)
+            ->and(preg_replace('/\s+/', ' ', $tester->getDisplay()))->toContain($warning);
     }
 })->with([
     'standalone command' => [false, 'Cannot regenerate schema: application not available.'],

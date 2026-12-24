@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Cycle\App\Console;
 
+use Componenta\Cycle\App\Internal\MigrationFiles;
 use Componenta\Stdlib\Exception\FileWriteDestinationExistsException;
 use Componenta\Stdlib\Exception\FileWriteExceptionInterface;
 use Componenta\Stdlib\FileWriteOptions;
@@ -63,13 +64,22 @@ final class CreateCommand extends Command
             return Command::FAILURE;
         }
 
+        $journalName = $this->toSnakeCase($name);
+        if (!MigrationFiles::validateName($journalName, $io)) {
+            return Command::FAILURE;
+        }
+
         $timestamp = date('Ymd.His');
         $className = $name;
-        $fileName = sprintf('%s_0_%s.php', $timestamp, $this->toSnakeCase($name));
+        $fileName = sprintf('%s_0_%s.php', $timestamp, $journalName);
         $directory = $this->config->getDirectory();
         $filePath = rtrim($directory === '' ? '.' : $directory, '/') . '/' . $fileName;
 
         $namespace = $this->config->getNamespace() ?: 'Migration';
+        if (!MigrationFiles::validate($this->config, $io, $namespace . '\\' . $className)) {
+            return Command::FAILURE;
+        }
+
         $content = $this->generateMigrationContent($namespace, $className);
 
         $permissions = DIRECTORY_SEPARATOR === '/' ? 0o666 & ~umask() : null;
